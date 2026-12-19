@@ -85,6 +85,16 @@ static ls_game* create_snapshot(const ls_game* game)
         }
     }
 
+    if (game->world_record_holder)
+    {
+        snapshot->world_record_holder = strdup(game->world_record_holder);
+        if(!snapshot->world_record_holder){
+            LOG_ERR("snapshot creation: unable to duplicate `world_record_holder` in memory");
+            goto create_snapshot_failed;
+        }
+    }
+    
+
     if (game->theme) {
         snapshot->theme = strdup(game->theme);
         if (!snapshot->theme) {

@@ -486,6 +486,9 @@ void ls_game_release(ls_game* game)
     free(game->layout_file);
     game->layout_file = 0;
 
+    free(game->world_record_holder);
+    game->world_record_holder = 0;
+
     free(game->theme);
     game->theme = 0;
 
@@ -785,6 +788,21 @@ int ls_game_create(ls_game** game_ptr, const char* path, char** error_msg)
             goto game_create_error;
         }
     }
+    // copy world_record_holder
+    ref = json_object_get(json, "world_record_holder");
+    if (ref) {
+        if (!json_is_string(ref)) {
+            error = 1;
+            LOG_ERR("Invalid world_record_holder path: must be a string");
+            goto game_create_error;
+        }
+
+        game->world_record_holder = strdup(json_string_value(ref));
+        if (!game->world_record_holder) {
+            error = 1;
+            goto game_create_error;
+        }
+    }
     // copy theme
     ref = json_object_get(json, "theme");
     if (ref) {
@@ -1050,6 +1068,12 @@ void ls_game_update_splits(ls_game* game, const ls_timer* timer)
         if (timer->curr_split == game->split_count) {
             if (split_time && split_time < world_record_time) {
                 game->world_record = timer->split_times[game->split_count - 1];
+                free(game->world_record_holder);
+                game->world_record_holder = strdup(LS_PLAYER_NAME);
+                if (game->world_record_holder == NULL)
+                {
+                    LOG_ERR("Error: could not write 'LS_PLAYER_NAME'");
+                }
             }
 
             // PB
@@ -1319,6 +1343,9 @@ int ls_game_save(const ls_game* game)
         json_t* world_record = json_object();
         json_time_set(world_record, &game->world_record);
         json_object_set_new(json, "world_record", world_record);
+    }
+    if(game->world_record_holder){
+        json_object_set_new(json, "world_record_holder", json_string(game->world_record_holder));
     }
     if (game->start_delay) {
         ls_time_string_serialized(str, game->start_delay);

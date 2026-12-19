@@ -14,6 +14,8 @@
 
 #define MAX_TIMESTAMP_LENGTH 256
 
+#define LS_PLAYER_NAME "me"
+
 extern AppConfig cfg;
 
 /**
@@ -60,6 +62,7 @@ typedef struct ls_game {
     int width;
     int height;
     ls_time world_record;
+    char* world_record_holder;
     long long start_delay;
     uint32_t* split_ids;
     char** split_titles;
