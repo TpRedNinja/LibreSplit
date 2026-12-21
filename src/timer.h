@@ -49,6 +49,7 @@ typedef enum ls_time_method {
 typedef enum ls_comparisons {
     LS_PERSONAL_BEST = 0, /*!< The user's personal best, the default comparison */
     LS_BEST_SEGMENTS = 1, /*!< The sum of the user's best segments (golds) */
+    LS_AVERAGE = 2, /*!< The average of the users segments */
     LS_COMPARISON_COUNT
 } ls_comparisons;
 
@@ -87,9 +88,11 @@ typedef struct ls_game {
     ls_time* best_splits;
     ls_time* best_segments;
     ls_time* sum_of_best_splits;
-    ls_comparisons active_comparison;
+    ls_time* average_segments;
+    ls_time* sum_of_average_splits;
     ls_time* active_comparison_times;
     ls_time* active_comparison_segments;
+    ls_comparisons active_comparison;
     atomic_bool has_unsaved_pb;
     atomic_bool has_unsaved_gold;
     atomic_bool has_unsaved_rainbow;

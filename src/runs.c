@@ -493,6 +493,170 @@ ls_runs_new_attempt_failed:
     return NULL;
 }
 
+bool ls_runs_history_folder(const ls_game* game, char* path)
+{
+    const char* name = strrchr(game->path, '/');
+    name = name ? name + 1 : game->path;
+    const char* dot = strrchr(name, '.');
+
+    bool next_to_splits = cfg.libresplit.run_history_next_to_splits.value.b;
+    const char* base = next_to_splits ? game->path : name;
+    size_t len = strlen(base);
+    if (dot && dot != name && strcmp(name, "..") != 0) {
+        len = (size_t)(dot - base);
+    }
+
+    int written;
+    if (next_to_splits) {
+        written = snprintf(path, PATH_MAX, "%.*s", (int)len, base);
+    } else {
+        char libresplit_directory[PATH_MAX];
+        get_libresplit_folder_path(libresplit_directory);
+        written = snprintf(path, PATH_MAX, "%s/runs/%.*s", libresplit_directory, (int)len, base);
+    }
+
+    if (written < 0 || written >= PATH_MAX) {
+        if (written < 0) {
+            LOG_ERRF("save game: error determining run histories save location: %s", g_strerror(errno));
+        } else {
+            LOG_ERR("save game: run histories save location is too long");
+        }
+
+        return false;
+    }
+
+    return true;
+}
+
+void ls_runs_load_average(ls_game* game)
+{
+    char folder[PATH_MAX];
+    const char* file;
+    if(!ls_runs_history_folder(game, folder)) return;
+    GDir* dir = g_dir_open(folder, 0, NULL);
+    if(!dir) return;
+    long long* real_sum = calloc(game->split_count, sizeof(long long));
+    long long* game_sum = calloc(game->split_count, sizeof(long long));
+    unsigned int* real_count = calloc(game->split_count, sizeof(unsigned int));
+    unsigned int* game_count = calloc(game->split_count, sizeof(unsigned int));
+    if (!real_sum || !game_sum || !real_count || !game_count)
+    {
+        g_dir_close(dir);
+        free(real_sum);
+        free(game_sum);
+        free(real_count);
+        free(game_count);
+        return;
+    } 
+    while((file = g_dir_read_name(dir)) != NULL){
+        if (!g_str_has_suffix(file, ".json")) continue;
+        char full_path[PATH_MAX];
+        int written = snprintf(full_path, sizeof(full_path), "%s/%s", folder, file);
+        if (written < 0 || written >= (int)sizeof(full_path)) continue;
+        json_t* json = json_load_file(full_path, 0, NULL);
+
+        if (!json_is_array(json)) {
+            json_decref(json);
+            continue;
+        }
+
+        for (size_t a = 0; a < json_array_size(json); a++) // attemps loop
+        {
+            json_t* attempt = json_array_get(json, a);
+            json_t* splits = json_object_get(attempt, "splits");
+            size_t matched = 0;
+            if (!json_is_array(splits)) continue;
+            size_t count = json_array_size(splits);
+            if (count > game->split_count) count = game->split_count;
+            
+            for (size_t s = 0; s < count; s++) // splits loop
+            {
+               json_t* entry = json_array_get(splits, s);
+               json_int_t id = json_integer_value(json_object_get(entry, "id"));
+               const char* title = json_string_value(json_object_get(entry, "title"));
+               if (id != game->split_ids[s] || title == NULL || game->split_titles[s] == NULL 
+                || strcmp(title, game->split_titles[s]) != 0)
+                {
+                    break;
+                }
+                matched++;
+            }
+            for (size_t i = 0; i < matched; i++)
+            {
+                json_t* entry = json_array_get(splits, i);
+                json_t* segment = json_object_get(entry, "segment");
+                if(!json_is_object(segment)) continue;
+                ls_time segment_time = {0};
+                json_time_get(segment, &segment_time);
+                // real time
+                if(is_time_valid(segment_time.real_time))
+                {
+                    real_sum[i]+=segment_time.real_time;
+                    real_count[i]++;
+                } 
+
+                // game time
+                if(is_time_valid(segment_time.game_time))
+                {
+                    game_sum[i]+=segment_time.game_time;
+                    game_count[i]++;
+                }
+            }
+        }
+        json_decref(json);
+    }
+    g_dir_close(dir);
+    long long real_total = 0;
+    long long game_total = 0;
+    for (size_t s = 0; s < game->split_count; s++) {
+        long long time;
+        // real time
+        if(real_count[s] >= 2)
+        {
+            game->average_segments[s].real_time = real_sum[s]/real_count[s];
+        }
+
+        time = game->average_segments[s].real_time;
+        if (!is_time_valid(time) || time == LLONG_MAX)
+        {
+            time = LLONG_MAX;
+        } 
+        if (time > LLONG_MAX - real_total)
+        {
+            real_total = LLONG_MAX;
+        } else
+        {
+            real_total += time;
+        }
+
+        // game time
+        if(game_count[s] >= 2)
+        {
+            game->average_segments[s].game_time = game_sum[s]/game_count[s];
+        }
+
+        time = game->average_segments[s].game_time;
+        if (!is_time_valid(time) || time == LLONG_MAX)
+        {
+            time = LLONG_MAX;
+        } 
+        if (time > LLONG_MAX - game_total)
+        {
+            game_total = LLONG_MAX;
+        } else
+        {
+            game_total += time;
+        }
+
+        game->sum_of_average_splits[s].real_time = real_total;
+        game->sum_of_average_splits[s].game_time = game_total;
+    }
+    free(real_sum);
+    free(game_sum);
+    free(real_count);
+    free(game_count);
+}
+
 static json_t* get_or_create_runs_history(const ls_game* game, const char* date, char* path, GtkWindow* win, json_error_t* json_error)
 {
     const char* name = strrchr(game->path, '/');

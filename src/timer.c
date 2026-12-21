@@ -586,6 +586,14 @@ void ls_game_release(ls_game* game)
         free(game->sum_of_best_splits);
         game->sum_of_best_splits = 0;
     }
+    if (game->average_segments){
+        free(game->average_segments);
+        game->average_segments = 0;
+    }
+    if (game->sum_of_average_splits){
+        free(game->sum_of_average_splits);
+        game->sum_of_average_splits = 0;
+    }
 
     free(game);
 }
@@ -990,6 +998,16 @@ int ls_game_create(ls_game** game_ptr, const char* path, char** error_msg)
             error = 1;
             goto game_create_error;
         }
+        game->average_segments = calloc(split_count, sizeof(ls_time));
+        if (!game->average_segments){
+            error = 1;
+            goto game_create_error;
+        }
+        game->sum_of_average_splits = calloc(split_count, sizeof(ls_time));
+        if (!game->sum_of_average_splits){
+            error = 1;
+            goto game_create_error;
+        }
         game->contains_icons = false;
         // copy splits
         for (unsigned int i = 0; i < game->split_count; ++i) {
@@ -1076,6 +1094,7 @@ int ls_game_create(ls_game** game_ptr, const char* path, char** error_msg)
         }
 
         ls_game_update_sum_of_best_splits(game);
+        ls_runs_load_average(game);
         find_duplicate_ids(game->split_ids, game->split_count);
     }
 
@@ -1129,6 +1148,10 @@ void ls_game_set_comparison(ls_game* game_ptr, ls_comparisons comparisons)
         game_ptr->active_comparison_times = game_ptr->sum_of_best_splits;
         game_ptr->active_comparison_segments = game_ptr->best_segments;
         break;
+    case LS_AVERAGE:
+        game_ptr->active_comparison_times = game_ptr->sum_of_average_splits;
+        game_ptr->active_comparison_segments = game_ptr->average_segments;
+        break;
     default:
         game_ptr->active_comparison_times = game_ptr->split_times;
         game_ptr->active_comparison_segments = game_ptr->segment_times;
@@ -1168,6 +1191,9 @@ const char* ls_comparison_name(const ls_game* game, ls_comparisons comparison)
             break;
         case LS_BEST_SEGMENTS:
             name = "Best Segments";
+            break;
+        case LS_AVERAGE:
+            name = "Average Segments";
             break;
         default:
             name = "Unknown";
