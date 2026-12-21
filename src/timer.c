@@ -205,7 +205,7 @@ int ls_timer_get_split_pace(const ls_timer* timer, unsigned int index, ls_time_m
 {
     if (index >= timer->game->split_count
         || !is_time_valid(ls_time_get_by_method(timer->split_times[index], method))
-        || !is_time_valid(ls_time_get_by_method(timer->game->split_times[index], method))) {
+        || !is_time_valid(ls_time_get_by_method(timer->game->active_comparison_times[index], method))) {
         return 0;
     }
 
@@ -213,7 +213,7 @@ int ls_timer_get_split_pace(const ls_timer* timer, unsigned int index, ls_time_m
     long long previous_delta = 0;
     for (unsigned int i = index; i > 0; --i) {
         if (is_time_valid(ls_time_get_by_method(timer->split_times[i - 1], method))
-            && is_time_valid(ls_time_get_by_method(timer->game->split_times[i - 1], method))) {
+            && is_time_valid(ls_time_get_by_method(timer->game->active_comparison_times[i - 1], method))) {
             previous_delta = ls_time_get_by_method(timer->split_deltas[i - 1], method);
             break;
         }
@@ -301,6 +301,49 @@ long long ls_sum_of_bests(const ls_timer* timer, ls_time_method method)
     }
 
     return sum;
+}
+
+static void ls_game_update_sum_of_best_splits(ls_game* game)
+{
+    // to keep running totals for both real and game time
+    long long real_time = 0;
+    long long game_time = 0;
+
+    // real time
+    for (unsigned int i = 0; i < game->split_count; i++)
+    {
+        long long gold = game->best_segments[i].real_time;
+        if (!is_time_valid(gold) || gold == LLONG_MAX)
+        {
+            gold = LLONG_MAX;
+        }
+        if(gold > LLONG_MAX - real_time)
+        {
+            real_time = LLONG_MAX;
+        } else
+        {
+            real_time += gold;
+        }
+        game->sum_of_best_splits[i].real_time = real_time;
+    }
+
+    // game time
+    for (unsigned int i = 0; i < game->split_count; i++)
+    {
+        long long gold = game->best_segments[i].game_time;
+        if (!is_time_valid(gold) || gold == LLONG_MAX)
+        {
+            gold = LLONG_MAX;
+        }
+        if(gold > LLONG_MAX - game_time)
+        {
+            game_time = LLONG_MAX;
+        } else
+        {
+            game_time += gold;
+        }
+        game->sum_of_best_splits[i].game_time = game_time;
+    }
 }
 
 /**
@@ -539,6 +582,10 @@ void ls_game_release(ls_game* game)
         free(game->best_segments);
         game->best_segments = 0;
     }
+    if (game->sum_of_best_splits) {
+        free(game->sum_of_best_splits);
+        game->sum_of_best_splits = 0;
+    }
 
     free(game);
 }
@@ -713,7 +760,7 @@ int ls_game_create(ls_game** game_ptr, const char* path, char** error_msg)
     }
     // copy game name
     ref = json_object_get(json, "name");
-    if (ref) {
+    if (ref) {  
         game->name = strdup(json_string_value(ref));
         if (!game->name) {
             error = 1;
@@ -938,6 +985,11 @@ int ls_game_create(ls_game** game_ptr, const char* path, char** error_msg)
             error = 1;
             goto game_create_error;
         }
+        game->sum_of_best_splits = calloc(split_count, sizeof(ls_time));
+        if (!game->sum_of_best_splits) {
+            error = 1;
+            goto game_create_error;
+        }
         game->contains_icons = false;
         // copy splits
         for (unsigned int i = 0; i < game->split_count; ++i) {
@@ -1023,12 +1075,15 @@ int ls_game_create(ls_game** game_ptr, const char* path, char** error_msg)
             }
         }
 
+        ls_game_update_sum_of_best_splits(game);
         find_duplicate_ids(game->split_ids, game->split_count);
     }
 
     atomic_init(&game->has_unsaved_pb, false);
     atomic_init(&game->has_unsaved_gold, false);
     atomic_init(&game->has_unsaved_rainbow, false);
+
+    ls_game_set_comparison(game, LS_PERSONAL_BEST);
 
 game_create_error:
     if (json) {
@@ -1051,6 +1106,48 @@ game_create_error:
     *game_ptr = game;
 
     return 0;
+}
+
+/**
+ * Sets the comparison the run is measured against, and points the game's
+ * active comparison times and segments at the matching arrays.
+ *
+ * @param game_ptr The game whose active comparison is to be set.
+ * @param comparisons The comparison to switch to.
+ */
+void ls_game_set_comparison(ls_game* game_ptr, ls_comparisons comparisons)
+{
+    if (game_ptr == NULL) return;
+    game_ptr->active_comparison = comparisons;
+    switch (comparisons)
+    {
+    case LS_PERSONAL_BEST:
+        game_ptr->active_comparison_times = game_ptr->split_times;
+        game_ptr->active_comparison_segments = game_ptr->segment_times;
+        break;
+    case LS_BEST_SEGMENTS:
+        game_ptr->active_comparison_times = game_ptr->sum_of_best_splits;
+        game_ptr->active_comparison_segments = game_ptr->best_segments;
+        break;
+    default:
+        game_ptr->active_comparison_times = game_ptr->split_times;
+        game_ptr->active_comparison_segments = game_ptr->segment_times;
+        break;
+    }
+}
+
+/**
+ * Moves the active comparison forward or backward by one, wrapping around
+ * at either end, and points the game's active comparison arrays at it.
+ *
+ * @param game The game whose active comparison is to be changed.
+ * @param direction 1 for the next comparison, -1 for the previous one.
+ */
+void ls_game_cycle_comparison(ls_game* game, int direction)
+{
+    if (game == NULL) return;
+    int next = (game->active_comparison+direction+LS_COMPARISON_COUNT)%LS_COMPARISON_COUNT;
+    ls_game_set_comparison(game, next);
 }
 
 /**
@@ -1121,6 +1218,7 @@ void ls_game_update_splits(ls_game* game, const ls_timer* timer)
                 }
             }
         }
+        ls_game_update_sum_of_best_splits(game);
     }
 }
 
@@ -1598,7 +1696,7 @@ void ls_timer_step(ls_timer* timer)
             timer->split_times[timer->curr_split].real_time = timer->realTime;
             timer->split_times[timer->curr_split].game_time = timer->usingGameTime ? timer->gameTime : timer->realTime - timer->loadingTime;
             // calc delta and check it's not an error of LLONG_MAX
-            timer->split_deltas[timer->curr_split] = ls_time_subtract(timer->split_times[timer->curr_split], timer->game->split_times[timer->curr_split]);
+            timer->split_deltas[timer->curr_split] = ls_time_subtract(timer->split_times[timer->curr_split], timer->game->active_comparison_times[timer->curr_split]);
 
             int pace_mask = LS_INFO_BEHIND_TIME | LS_INFO_LOSING_TIME;
             timer->split_info[timer->curr_split] = (timer->split_info[timer->curr_split] & ~pace_mask)
@@ -1611,7 +1709,7 @@ void ls_timer_step(ls_timer* timer)
                 }
 
                 // For previous segment
-                timer->segment_deltas[timer->curr_split] = ls_time_subtract(timer->segment_times[timer->curr_split], timer->game->segment_times[timer->curr_split]);
+                timer->segment_deltas[timer->curr_split] = ls_time_subtract(timer->segment_times[timer->curr_split], timer->game->active_comparison_segments[timer->curr_split]);
             }
         }
     }
@@ -1765,13 +1863,8 @@ int ls_timer_split(ls_timer* timer)
         ++*timer->finished_count;
         timer->started = 0;
         ls_timer_stop(timer);
-        ls_game_update_splits((ls_game*)timer->game, timer);
         if (cfg.libresplit.save_run_history.value.b) {
             ls_run_record(timer, "FINISHED");
-        }
-
-        if (cfg.libresplit.auto_save.value.b) {
-            save_game((ls_game*)timer->game);
         }
     }
     lasr_event_requests |= TIMER_EVT_SPLIT;
@@ -1823,6 +1916,11 @@ int ls_timer_unsplit(ls_timer* timer)
     LOG_DEBUG("Undoing a split...");
     if (timer->curr_split == timer->game->split_count) {
         timer->comparison_time = timer->game->split_times[timer->curr_split - 1];
+        if (*timer->finished_count > 0)
+        {
+            --*timer->finished_count; // decrease finished runs count
+        }
+        
     }
 
     unsigned int curr = --timer->curr_split;

@@ -139,6 +139,11 @@ static void wr_show_game(LSComponent* self_,
     }
 }
 
+static void wr_unsplit(LSComponent* self, const ls_timer* timer)
+{
+    wr_show_game(self, timer->game, timer);
+}
+
 /**
  * Function to execute when ls_app_window_clear_game is executed.
  *
@@ -182,5 +187,6 @@ LSComponentOps ls_wr_operations = {
     .show_game = wr_show_game,
     .clear_game = wr_clear_game,
     .draw = wr_draw,
+    .unsplit = wr_unsplit,
     .settings = wr_settings
 };

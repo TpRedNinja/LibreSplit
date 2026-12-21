@@ -40,6 +40,19 @@ typedef enum ls_time_method {
 } ls_time_method;
 
 /**
+ * @brief enum used for selecting which comparison a run is measured against.
+ * The active comparison decides which times the deltas, pace and splits column
+ * are compared with. LS_PERSONAL_BEST must stay first (value 0) as it is the default.
+ * New comparisons should be added after the existing ones, and all enums should
+ * always explicitly declare their backed value to prevent drift.
+ */
+typedef enum ls_comparisons {
+    LS_PERSONAL_BEST = 0, /*!< The user's personal best, the default comparison */
+    LS_BEST_SEGMENTS = 1, /*!< The sum of the user's best segments (golds) */
+    LS_COMPARISON_COUNT
+} ls_comparisons;
+
+/**
  * @brief The game struct representing a user's loaded splits file.
  * When splits are saved, a snapshot of this struct is created for the
  * save operation. So if this struct is modified, then the equivalent change
@@ -73,6 +86,10 @@ typedef struct ls_game {
     ls_time* segment_times;
     ls_time* best_splits;
     ls_time* best_segments;
+    ls_time* sum_of_best_splits;
+    ls_comparisons active_comparison;
+    ls_time* active_comparison_times;
+    ls_time* active_comparison_segments;
     atomic_bool has_unsaved_pb;
     atomic_bool has_unsaved_gold;
     atomic_bool has_unsaved_rainbow;
@@ -157,6 +174,10 @@ void ls_delta_string(char* string, long long time);
 void ls_game_user_settings_get(UserSetting*** settings, size_t* count);
 
 int ls_game_create(ls_game** game_ptr, const char* path, char** error_msg);
+
+void ls_game_set_comparison(ls_game* game_ptr, ls_comparisons comparisons);
+
+void ls_game_cycle_comparison(ls_game* game, int direction);
 
 void ls_game_update_splits(ls_game* game, const ls_timer* timer);
 

@@ -156,7 +156,7 @@ static bool ls_splits_show_delta(const ls_game* game, const ls_timer* timer, uns
     }
 
     long long current = ls_time_get_by_method(ls_timer_get_time(timer, false), method);
-    long long comparison = ls_time_get_by_method(game->split_times[index], method);
+    long long comparison = ls_time_get_by_method(game->active_comparison_times[index], method);
     if (!is_time_valid(current) || !is_time_valid(comparison)) {
         return false;
     }
@@ -177,7 +177,7 @@ static bool ls_splits_show_delta(const ls_game* game, const ls_timer* timer, uns
             previous_time = time;
         }
 
-        long long reference = ls_time_get_by_method(game->split_times[i - 1], method);
+        long long reference = ls_time_get_by_method(game->active_comparison_times[i - 1], method);
         if (is_time_valid(reference)) {
             previous_delta = time - reference;
             break;
@@ -552,7 +552,7 @@ static void splits_show_game(LSComponent* self_, const ls_game* game, const ls_t
             return;
         }
 
-        memcpy(self->comparison_times, game->split_times, self->split_count * sizeof(ls_time));
+        memcpy(self->comparison_times, game->active_comparison_times, self->split_count * sizeof(ls_time));
     }
 
     self->column_count = ls_component_settings_get(self_, "columns")->array_val.count;
@@ -629,15 +629,15 @@ static void splits_show_game(LSComponent* self_, const ls_game* game, const ls_t
             } else if (self->columns[column].type == LS_SPLITS_COLUMN_SPLIT_TIME) {
                 add_class(label, "split-time");
                 gtk_widget_set_halign(label, GTK_ALIGN_END);
-                if (ls_time_get_by_method(game->split_times[i], comparison_method)) {
-                    splits_time_string(str, ls_time_get_by_method(game->split_times[i], comparison_method), split_time_accuracy, false, self->columns[column].digits_format);
+                if (ls_time_get_by_method(game->active_comparison_times[i], comparison_method)) {
+                    splits_time_string(str, ls_time_get_by_method(game->active_comparison_times[i], comparison_method), split_time_accuracy, false, self->columns[column].digits_format);
                     gtk_label_set_text(GTK_LABEL(label), str);
                 }
             } else if (self->columns[column].type == LS_SPLITS_COLUMN_SEGMENT_TIME) {
                 add_class(label, "split-time");
                 add_class(label, "split-segment-time");
                 gtk_widget_set_halign(label, GTK_ALIGN_END);
-                long long time = ls_splits_segment_time(game->split_times, game->segment_times, i, comparison_method);
+                long long time = ls_splits_segment_time(game->active_comparison_times, game->active_comparison_segments, i, comparison_method);
                 if (time != LLONG_MAX) {
                     splits_time_string(str, time, segment_time_accuracy, false, self->columns[column].digits_format);
                     gtk_label_set_text(GTK_LABEL(label), str);
@@ -722,9 +722,9 @@ static void splits_draw(LSComponent* self_, const ls_game* game, const ls_timer*
                         splits_time_string(str, ls_time_get_by_method(timer->split_times[i], comparison_method), split_time_accuracy, false, self->columns[column].digits_format);
                         gtk_label_set_text(GTK_LABEL(label), str);
                     }
-                } else if (ls_time_get_by_method(game->split_times[i], comparison_method)) {
+                } else if (ls_time_get_by_method(game->active_comparison_times[i], comparison_method)) {
                     add_class(label, "time");
-                    splits_time_string(str, ls_time_get_by_method(game->split_times[i], comparison_method), split_time_accuracy, false, self->columns[column].digits_format);
+                    splits_time_string(str, ls_time_get_by_method(game->active_comparison_times[i], comparison_method), split_time_accuracy, false, self->columns[column].digits_format);
                     gtk_label_set_text(GTK_LABEL(label), str);
                 }
             } else if (self->columns[column].type == LS_SPLITS_COLUMN_DELTA) {
@@ -769,7 +769,7 @@ static void splits_draw(LSComponent* self_, const ls_game* game, const ls_timer*
                     if (valid_delta) {
                         if (!show_simple_delta && i == timer->curr_split) {
                             delta = ls_time_get_by_method(ls_timer_get_time(timer, false), comparison_method)
-                                - ls_time_get_by_method(game->split_times[i], comparison_method);
+                                - ls_time_get_by_method(game->active_comparison_times[i], comparison_method);
                         }
                         add_class(label, "delta");
                         splits_time_string(str, delta, delta_time_accuracy, true, self->columns[column].digits_format);
@@ -792,7 +792,7 @@ static void splits_draw(LSComponent* self_, const ls_game* game, const ls_timer*
                         gtk_label_set_text(GTK_LABEL(label), str);
                     }
                 } else {
-                    long long time = ls_splits_segment_time(game->split_times, game->segment_times, i, comparison_method);
+                    long long time = ls_splits_segment_time(game->active_comparison_times, game->active_comparison_segments, i, comparison_method);
                     if (time != LLONG_MAX) {
                         add_class(label, "time");
                         splits_time_string(str, time, segment_time_accuracy, false, self->columns[column].digits_format);
@@ -938,7 +938,7 @@ void splits_unsplit(LSComponent* self, const ls_timer* timer)
     LSSplits* splits = (LSSplits*)self;
     if (splits->comparison_times && timer->curr_split < splits->split_count) {
         unsigned int index = timer->curr_split;
-        memcpy(&splits->comparison_times[index], &timer->game->split_times[index], (splits->split_count - index) * sizeof(ls_time));
+        memcpy(&splits->comparison_times[index], &timer->game->active_comparison_times[index], (splits->split_count - index) * sizeof(ls_time));
     }
 
     splits_scroll_to_split(self, timer);
