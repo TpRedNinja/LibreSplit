@@ -22,6 +22,16 @@ void keybind_skip(const char* str, LSAppWindow* win)
     timer_skip(win);
 }
 
+void keybind_next_comparison(const char* str, LSAppWindow* win)
+{
+    timer_next_comparison(win);
+}
+
+void keybind_prev_comparison(const char* str, LSAppWindow* win)
+{
+    timer_prev_comparison(win);
+}
+
 void keybind_unsplit(const char* str, LSAppWindow* win)
 {
     timer_unsplit(win);
@@ -78,6 +88,10 @@ gboolean ls_app_window_keypress(GtkEventControllerKey* controller,
         timer_unsplit(win);
     } else if (keybind_match(win->keybinds.skip_split, keyval, state)) {
         timer_skip(win);
+    } else if (keybind_match(win->keybinds.next_comparison, keyval, state)) {
+        timer_next_comparison(win);
+    } else if (keybind_match(win->keybinds.prev_comparison, keyval, state)) {
+        timer_prev_comparison(win);
     } else if (keybind_match(win->keybinds.toggle_decorations, keyval, state)) {
         toggle_decorations(win);
     } else if (keybind_match(win->keybinds.toggle_win_on_top, keyval, state)) {
@@ -111,6 +125,14 @@ void bind_global_hotkeys(AppConfig cfg, LSAppWindow* win)
     keybinder_bind(
         cfg.keybinds.skip_split.value.s,
         (KeybinderHandler)keybind_skip,
+        win);
+    keybinder_bind(
+        cfg.keybinds.next_comparison.value.s,
+        (KeybinderHandler)keybind_next_comparison,
+        win);
+    keybinder_bind(
+        cfg.keybinds.prev_comparison.value.s,
+        (KeybinderHandler)keybind_prev_comparison,
         win);
     keybinder_bind(
         cfg.keybinds.toggle_decorations.value.s,

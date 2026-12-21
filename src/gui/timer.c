@@ -248,6 +248,26 @@ void timer_split(LSAppWindow* win)
 }
 
 /**
+ * swaps to the next comparison
+ *
+ * @param win The LibreSplit window
+ */
+void timer_next_comparison(LSAppWindow* win)
+{
+
+}
+
+/**
+ * swaps to the previous comparison
+ *
+ * @param win The LibreSplit window
+ */
+void timer_prev_comparison(LSAppWindow* win)
+{
+
+}
+
+/**
  * Pauses the timer into a paused/loading state
  *
  * @param win The LibreSplit window

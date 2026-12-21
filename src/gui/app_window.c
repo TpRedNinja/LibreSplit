@@ -582,6 +582,8 @@ static void ls_app_window_init(LSAppWindow* win)
     win->keybinds.cancel = parse_keybind(cfg.keybinds.cancel.value.s);
     win->keybinds.unsplit = parse_keybind(cfg.keybinds.unsplit.value.s);
     win->keybinds.skip_split = parse_keybind(cfg.keybinds.skip_split.value.s);
+    win->keybinds.next_comparison = parse_keybind(cfg.keybinds.next_comparison.value.s);
+    win->keybinds.prev_comparison = parse_keybind(cfg.keybinds.prev_comparison.value.s);
     win->keybinds.toggle_decorations = parse_keybind(cfg.keybinds.toggle_decorations.value.s);
     win->keybinds.toggle_win_on_top = parse_keybind(cfg.keybinds.toggle_win_on_top.value.s);
     set_window_decorations(win);

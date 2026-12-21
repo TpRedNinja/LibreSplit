@@ -132,6 +132,18 @@ AppConfig cfg = {
             .value.s = "Page_Down",
             .desc = "Skip Split",
         },
+        .next_comparison = {
+            .key = "next_comparison",
+            .type = CFG_KEYBIND,
+            .value.s = "",
+            .desc = "Next Comparison",
+        },
+        .prev_comparison = {
+            .key = "prev_comparison",
+            .type = CFG_KEYBIND,
+            .value.s = "",
+            .desc = "Previous Comparison",
+        },
         .toggle_decorations = {
             .key = "toggle_decorations",
             .type = CFG_KEYBIND,

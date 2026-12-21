@@ -20,6 +20,8 @@ typedef struct {
     Keybind cancel; /*!< The "cancel" global keybind */
     Keybind unsplit; /*!< The "undo split" global keybind */
     Keybind skip_split; /*!< The "skip split" global keybind */
+    Keybind next_comparison; /*!< The "next comparison" global keybind*/
+    Keybind prev_comparison; /*!< The "previous comparison" global keybind*/
     Keybind toggle_decorations; /*!< The "toggle decorations" global keybind */
     Keybind toggle_win_on_top; /*!< The "always-on-top" global keybind */
 } LSKeybinds;

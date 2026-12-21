@@ -23,6 +23,10 @@ void keybind_cancel(const char* str, LSAppWindow* win);
 
 void keybind_skip(const char* str, LSAppWindow* win);
 
+void keybind_next_comparison(const char* str, LSAppWindow* win);
+
+void keybind_prev_comparison(const char* str, LSAppWindow* win);
+
 void keybind_unsplit(const char* str, LSAppWindow* win);
 
 void keybind_toggle_decorations(const char* str, LSAppWindow* win);

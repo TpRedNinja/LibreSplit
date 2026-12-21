@@ -53,6 +53,8 @@ typedef struct KeybindConfig {
     ConfigEntry skip_split;
     ConfigEntry toggle_decorations;
     ConfigEntry toggle_win_on_top;
+    ConfigEntry next_comparison;
+    ConfigEntry prev_comparison;
 } KeybindConfig;
 
 typedef struct HistoryConfig {
