@@ -16,6 +16,7 @@
 #include <gtk/gtk.h>
 #include <stdatomic.h>
 #include <sys/stat.h>
+#include <string.h>
 
 /**
  * Compares the current timer and the saved one to see
@@ -379,6 +380,21 @@ void menu_toggle_win_on_top(GSimpleAction* action, GVariant* value, gpointer app
     x11_set_keep_above(GTK_WINDOW(win), active);
     win->opts.win_on_top = active;
     g_simple_action_set_state(action, value);
+}
+
+void switch_timing_method(GSimpleAction* action, GVariant* value, gpointer app)
+{
+    LSAppWindow* win = ls_app_window_get_default(LS_APP(app));
+    if(win->game == NULL) return;
+    const char* choice = g_variant_get_string(value, NULL);
+    if(strcmp(choice, "game") == 0)
+    {
+        win->game->comparison_method = LS_GAME_TIME;
+    } else
+    {
+        win->game->comparison_method = LS_REAL_TIME;
+    }
+    g_simple_action_set_state(action,value);
 }
 
 /**

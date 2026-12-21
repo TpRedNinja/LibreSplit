@@ -16,4 +16,6 @@ void toggle_auto_splitter(GSimpleAction* action, GVariant* value, gpointer user_
 
 void menu_toggle_win_on_top(GSimpleAction* action, GVariant* value, gpointer app);
 
+void switch_timing_method(GSimpleAction* action, GVariant* value, gpointer app);
+
 void open_auto_splitter(GSimpleAction* action, GVariant* parameter, gpointer app);

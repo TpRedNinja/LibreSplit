@@ -35,6 +35,7 @@ static const GActionEntry context_menu_actions[] = {
     { "settings", show_settings_dialog },
     { "about-and-help", show_help_dialog },
     { "open-default-folder", launch_fm_dir, "s" },
+    { "timing-method", NULL, "s", "'real'", switch_timing_method},
     { "quit", quit_activated },
 };
 
@@ -54,6 +55,15 @@ static void sync_context_menu_state(LSAppWindow* win)
     gboolean can_save = win->game != NULL && win->timer != NULL && !win->timer->started;
     action = g_action_map_lookup_action(G_ACTION_MAP(win), "save-splits");
     g_simple_action_set_enabled(G_SIMPLE_ACTION(action), can_save);
+
+    action = g_action_map_lookup_action(G_ACTION_MAP(win), "timing-method");
+    const char* method;
+    if (win->game == NULL) return; // return if null
+    if (win->game->comparison_method == LS_GAME_TIME)
+        method = "game";
+    else
+        method = "real";
+    g_simple_action_set_state(G_SIMPLE_ACTION(action), g_variant_new_string(method));
 }
 
 /**
@@ -221,6 +231,16 @@ static void create_context_menu(LSAppWindow* win, gpointer app)
     g_menu_append_submenu(section, "Default Directories", G_MENU_MODEL(folder_menu));
     g_menu_append_section(menu, NULL, G_MENU_MODEL(section));
     g_object_unref(folder_menu);
+    g_object_unref(section);
+
+    section = g_menu_new();
+    GMenu* time_menu = g_menu_new();
+    g_menu_append(time_menu, "Real Time", "win.timing-method::real" );
+    g_menu_append(time_menu, "Game Time", "win.timing-method::game" );
+
+    g_menu_append_submenu(section, "Timing Method", G_MENU_MODEL(time_menu));
+    g_menu_append_section(menu, NULL, G_MENU_MODEL(section));
+    g_object_unref(time_menu);
     g_object_unref(section);
 
     if (is_x11_display()) {
