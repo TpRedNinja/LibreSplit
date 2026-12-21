@@ -14,6 +14,7 @@ LSComponent* ls_component_run_predict_new(json_t*);
 LSComponent* ls_component_best_sum_new(json_t*);
 LSComponent* ls_component_pb_new(json_t*);
 LSComponent* ls_component_wr_new(json_t*);
+LSComponent* ls_component_comparison_new(json_t*);
 
 LSComponentAvailable ls_components[] = {
     { "title", ls_component_title_new },
@@ -25,6 +26,7 @@ LSComponentAvailable ls_components[] = {
     { "run-predict", ls_component_run_predict_new },
     { "pb", ls_component_pb_new },
     { "wr", ls_component_wr_new },
+    { "current-comparison", ls_component_comparison_new},
     { NULL, NULL }
 };
 

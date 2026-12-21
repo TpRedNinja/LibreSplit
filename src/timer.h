@@ -179,6 +179,8 @@ void ls_game_set_comparison(ls_game* game_ptr, ls_comparisons comparisons);
 
 void ls_game_cycle_comparison(ls_game* game, int direction);
 
+const char* ls_comparison_name(const ls_game* game, ls_comparisons comparison);
+
 void ls_game_update_splits(ls_game* game, const ls_timer* timer);
 
 bool ls_timer_has_gold_split(const ls_timer* timer);
@@ -202,6 +204,8 @@ void ls_timer_release(ls_timer* timer);
 int ls_timer_start(ls_timer* timer);
 
 void ls_timer_step(ls_timer* timer);
+
+void ls_timer_recalculate_deltas(ls_timer* timer);
 
 int ls_timer_split(ls_timer* timer);
 

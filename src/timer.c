@@ -1151,6 +1151,33 @@ void ls_game_cycle_comparison(ls_game* game, int direction)
 }
 
 /**
+ * Returns the display name of a comparison. Built-in comparisons have fixed
+ * names; custom comparisons will use the name stored in the game.
+ *
+ * @param game The game the comparison belongs to.
+ * @param comparison The comparison to get the name of.
+ * @return The name of the comparison, or "Unknown" if it isn't recognised.
+ */
+const char* ls_comparison_name(const ls_game* game, ls_comparisons comparison)
+{
+    const char* name;
+    switch (comparison)
+    {
+        case LS_PERSONAL_BEST:
+            name = "Personal Best";
+            break;
+        case LS_BEST_SEGMENTS:
+            name = "Best Segments";
+            break;
+        default:
+            name = "Unknown";
+            break;
+    }
+
+    return name;
+}
+
+/**
  * Update the splits of a game based on the current timer.
  *
  * @param game The game whose splits are to be updated.
@@ -1714,6 +1741,28 @@ void ls_timer_step(ls_timer* timer)
         }
     }
     timer->last_tick = now; // Update the start time for the next iteration
+}
+
+/**
+ * recalculates deltas whenever the comparison switches
+ *
+ * @param timer The timer instance
+ */
+void ls_timer_recalculate_deltas(ls_timer* timer)
+{
+    if(!timer) return;
+    for (unsigned int i = 0; i < timer->curr_split; i++)
+    {
+        timer->split_deltas[i] = ls_time_subtract(timer->split_times[i], timer->game->active_comparison_times[i]);
+        timer->segment_deltas[i] = ls_time_subtract(timer->segment_times[i], timer->game->active_comparison_segments[i]);
+        int pace_mask = LS_INFO_BEHIND_TIME | LS_INFO_LOSING_TIME;
+            timer->split_info[i] = (timer->split_info[i] & ~pace_mask)
+                | ls_timer_get_split_pace(timer, i, timer->game->comparison_method);        
+    }
+    if(timer->game->split_count != 0)
+    {
+        timer->comparison_time = timer->game->active_comparison_times[timer->game->split_count-1];
+    }
 }
 
 /**

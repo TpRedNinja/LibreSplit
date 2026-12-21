@@ -52,6 +52,7 @@ libresplit_sources = files(
     'src/gui/component/best-sum.c',
     'src/gui/component/clock.c',
     'src/gui/component/components.c',
+    'src/gui/component/comparison.c',
     'src/gui/component/detailed-timer.c',
     'src/gui/component/pb.c',
     'src/gui/component/prev-segment.c',

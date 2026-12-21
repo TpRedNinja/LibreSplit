@@ -256,6 +256,8 @@ void timer_next_comparison(LSAppWindow* win)
 {
     if(!win->game) return;
     ls_game_cycle_comparison(win->game, 1);
+    if (!win->timer) return;
+    ls_timer_recalculate_deltas(win->timer);
 }
 
 /**
@@ -267,6 +269,8 @@ void timer_prev_comparison(LSAppWindow* win)
 {
     if(!win->game) return;
     ls_game_cycle_comparison(win->game, -1);
+    if (!win->timer) return;
+    ls_timer_recalculate_deltas(win->timer);
 }
 
 /**
