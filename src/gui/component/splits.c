@@ -43,6 +43,7 @@ typedef struct LSSplits {
     GtkWidget** split_titles;
     GtkWidget** split_icons;
     GtkWidget** section_rows;
+    GtkWidget* pinned_before;
     ls_time* comparison_times; /*!< Comparison times retained until the attempt is reset */
     LSSplitsColumn* columns;
     size_t column_count;
@@ -524,20 +525,38 @@ static void splits_trailer(LSComponent* self_)
         return;
     }
 
+    GtkWidget* row = self->split_rows[last];
+    if (self->section_rows[last])
+    {
+        GtkWidget* other = self->section_rows[last];
+        if (!gtk_widget_get_visible(self->split_rows[last]))
+        {
+            row = self->section_rows[last];
+            other = self->split_rows[last];
+        }
+        if (gtk_widget_get_parent(other) == self->split_last)
+        {
+            g_object_ref(other);
+            gtk_box_remove(GTK_BOX(self->split_last), other);
+            gtk_box_insert_child_after(GTK_BOX(self->splits), other, self->pinned_before);
+            g_object_unref(other);
+            gtk_widget_set_visible(self->split_last, FALSE);
+        }
+    }
+
     double curr_scroll = gtk_adjustment_get_value(self->split_adjust);
     double lower = gtk_adjustment_get_lower(self->split_adjust);
     double upper = gtk_adjustment_get_upper(self->split_adjust);
     double page_size = gtk_adjustment_get_page_size(self->split_adjust);
     double scroll_end = MAX(lower, upper - page_size);
-    g_object_ref(self->split_rows[last]);
-    if (gtk_widget_get_parent(self->split_rows[last]) == self->splits) {
+    g_object_ref(row);
+    if (gtk_widget_get_parent(row) == self->splits) {
         if (curr_scroll < scroll_end - SCROLL_TOLERANCE) {
             // move last split to split_last
-            gtk_box_remove(GTK_BOX(self->splits),
-                self->split_rows[last]);
-            gtk_box_append(GTK_BOX(self->split_last),
-                self->split_rows[last]);
-            gtk_widget_set_opacity(self->split_rows[last], 1.0);
+            self->pinned_before = gtk_widget_get_prev_sibling(row);
+            gtk_box_remove(GTK_BOX(self->splits), row);
+            gtk_box_append(GTK_BOX(self->split_last), row);
+            gtk_widget_set_opacity(row, 1.0);
             gtk_widget_set_visible(self->split_last, TRUE);
         }
     } else {
@@ -550,15 +569,13 @@ static void splits_trailer(LSComponent* self_)
                 "changed",
                 G_CALLBACK(scroll_to_bottom),
                 self);
-            gtk_box_remove(GTK_BOX(self->split_last),
-                self->split_rows[last]);
-            gtk_box_append(GTK_BOX(self->splits),
-                self->split_rows[last]);
+            gtk_box_remove(GTK_BOX(self->split_last), row);
+            gtk_box_insert_child_after(GTK_BOX(self->splits), row, self->pinned_before);
             gtk_widget_set_visible(self->split_last, FALSE);
         }
     }
 
-    g_object_unref(self->split_rows[last]);
+    g_object_unref(row);
 }
 
 /**
@@ -824,7 +841,8 @@ static void splits_clear_game(LSComponent* self_)
             gtk_box_remove(GTK_BOX(self->split_last), self->split_rows[i]);
         }
         if (self->section_rows[i]){
-            gtk_box_remove(GTK_BOX(self->splits), self->section_rows[i]);
+            GtkWidget* holder = gtk_widget_get_parent(self->section_rows[i]);
+            gtk_box_remove(GTK_BOX(holder), self->section_rows[i]);
         }
     }
 
