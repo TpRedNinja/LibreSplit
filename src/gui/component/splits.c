@@ -368,11 +368,8 @@ static void splits_update_opacity(GdkFrameClock* clock, GtkWidget* viewport)
         graphene_rect_t bounds;
         if (gtk_widget_get_parent(active) == list && gtk_widget_compute_bounds(active, viewport, &bounds)) {
             double top = allocated_scroll + bounds.origin.y;
-            double bottom = top + bounds.size.height;
-            if (bottom > target + height
-                || (top < target && (target < scroll_end - SCROLL_TOLERANCE || bottom <= target))) {
-                target = top;
-            }
+            int full = gtk_widget_get_height(gtk_widget_get_parent(gtk_widget_get_parent(viewport)));
+            target = CLAMP(top-MAX((full-2*bounds.size.height)/2, 0), 0, MAX(scroll_end, 0));
         }
     }
 
@@ -1053,6 +1050,25 @@ static void splits_draw(LSComponent* self_, const ls_game* game, const ls_timer*
         }
     }
 
+    if (self->view_split < self->split_count)
+    {
+        g_object_set_data_full(G_OBJECT(self->split_viewport), "splits-active-scroll", 
+        g_object_ref(self->split_rows[self->view_split]), g_object_unref);
+    } else if (timer->started && timer->curr_split < self->split_count)
+    {
+        g_object_set_data_full(G_OBJECT(self->split_viewport), "splits-active-scroll", 
+        g_object_ref(self->split_rows[timer->curr_split]), g_object_unref);
+    } else
+    {
+        g_object_set_data(G_OBJECT(self->split_viewport), "splits-active-scroll", NULL);
+        if(!timer->started)
+        {
+            gtk_adjustment_set_value(self->split_adjust, 0);
+        }
+    }
+
+    gtk_widget_queue_allocate(self->split_viewport);
+    
     // keep each column's sizes in sync
     for (size_t column = 0; column < self->column_count; ++column) {
         int column_width = 0;
@@ -1086,102 +1102,24 @@ static void splits_draw(LSComponent* self_, const ls_game* game, const ls_timer*
 }
 
 /**
- * Scrolls to the current split if it's not visible.
+ * Jumps the view back to the current split
  *
  * @param self_ The splits component itself.
- * @param timer The timer instance.
  */
-static void splits_scroll_to_split(LSComponent* self_, const ls_timer* timer)
+static void splits_reset_view(LSComponent* self_)
 {
     LSSplits* self = (LSSplits*)self_;
     self->view_split = self->split_count;
-    int split_h;
-    int scroller_h;
-    double curr_scroll;
-    double min_scroll, max_scroll;
-    const graphene_point_t origin = GRAPHENE_POINT_INIT(0, 0);
-    graphene_point_t split_position;
-    graphene_rect_t split_bounds;
-
-    if (timer->game->split_count == 0) {
-        return;
-    }
-
-    unsigned int prev = timer->curr_split ? timer->curr_split - 1 : 0;
-    unsigned int curr = timer->curr_split;
-    unsigned int next = timer->curr_split + 1;
-    if (prev < 0) {
-        prev = 0;
-    }
-
-    if (curr >= self->split_count) {
-        curr = self->split_count - 1;
-    }
-
-    if (next >= self->split_count) {
-        next = self->split_count - 1;
-    }
-
-    g_object_set_data_full(G_OBJECT(self->split_viewport), "splits-active-scroll",
-        g_object_ref(self->split_rows[curr]), g_object_unref);
-    curr_scroll = gtk_adjustment_get_value(self->split_adjust);
-    double allocated_scroll = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(self->split_viewport), "splits-allocated-scroll"));
-    if (!gtk_widget_compute_point(
-            self->split_titles[prev],
-            self->split_viewport,
-            &origin, &split_position)) {
-        return;
-    }
-
-    scroller_h = gtk_widget_get_height(self->split_scroller);
-    split_h = gtk_widget_get_height(self->split_titles[prev]);
-    if (curr != next && curr != prev) {
-        split_h += gtk_widget_get_height(self->split_titles[curr]);
-    }
-
-    if (next != prev) {
-        int h = gtk_widget_get_height(self->split_titles[next]);
-        if (split_h + h < scroller_h) {
-            split_h += h;
-        }
-    }
-
-    min_scroll = split_position.y + allocated_scroll - scroller_h + split_h;
-    if (!gtk_widget_compute_bounds(self->split_rows[curr], self->split_viewport, &split_bounds)) {
-        return;
-    }
-
-    max_scroll = allocated_scroll + split_bounds.origin.y;
-    if (curr_scroll > max_scroll) {
-        gtk_adjustment_set_value(self->split_adjust, max_scroll);
-    } else if (curr_scroll < min_scroll) {
-        double target = max_scroll;
-        GtkWidget* first = gtk_widget_get_first_child(self->splits);
-        for (GtkWidget* row = first; row; row = gtk_widget_get_next_sibling(row)) {
-            graphene_rect_t bounds;
-            if (!gtk_widget_compute_bounds(row, self->split_viewport, &bounds)) {
-                continue;
-            }
-
-            double top = allocated_scroll + bounds.origin.y;
-            if (top >= min_scroll) {
-                target = MIN(top, max_scroll);
-                break;
-            }
-        }
-
-        gtk_adjustment_set_value(self->split_adjust, target);
-    }
 }
 
 void splits_start_split(LSComponent* self, const ls_timer* timer)
 {
-    splits_scroll_to_split(self, timer);
+    splits_reset_view(self);
 }
 
 void splits_skip(LSComponent* self, const ls_timer* timer)
 {
-    splits_scroll_to_split(self, timer);
+    splits_reset_view(self);
 }
 
 void splits_unsplit(LSComponent* self, const ls_timer* timer)
@@ -1192,7 +1130,7 @@ void splits_unsplit(LSComponent* self, const ls_timer* timer)
         memcpy(&splits->comparison_times[index], &timer->game->active_comparison_times[index], (splits->split_count - index) * sizeof(ls_time));
     }
 
-    splits_scroll_to_split(self, timer);
+    splits_reset_view(self);
 }
 
 LSComponentOps ls_splits_operations = {
