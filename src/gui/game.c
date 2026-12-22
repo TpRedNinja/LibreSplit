@@ -307,6 +307,18 @@ void ls_app_window_show_game(LSAppWindow* win)
     gtk_widget_set_visible(win->welcome_box->box, FALSE);
 }
 
+static gboolean average_reload(gpointer data)
+{
+    LSAppWindow* win = ls_get_main_app_window();
+    if (!win || !win->game) return G_SOURCE_REMOVE;
+    ls_runs_load_average(win->game);
+    if (win->game->active_comparison == LS_AVERAGE)
+    {
+        ls_timer_recalculate_deltas(win->timer);
+    }
+    return G_SOURCE_REMOVE;
+}
+
 /**
  * @brief saves the game to the user's splits file. This function
  * should be asynchronous and run in its own thread.
@@ -334,6 +346,8 @@ static gpointer save_game_thread(gpointer data)
             ls_alert_warning(win, "Save Failed", "Save Failed", "We were unable to save your runs history.\nIf this continues check your logs for errors.");
             goto save_game_thread_finished;
         }
+
+        g_idle_add(average_reload, NULL);
 
         // This should not be possible to fail, if it does we end up with a broken state so close LibreSplit
         if (!ls_runs_clear(snapshot->runs)) {

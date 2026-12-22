@@ -532,6 +532,13 @@ void ls_runs_load_average(ls_game* game)
 {
     char folder[PATH_MAX];
     const char* file;
+    for (size_t i = 0; i < game->split_count; i++)
+    {
+        game->average_segments[i].real_time = 0;
+        game->average_segments[i].game_time = 0;
+        game->sum_of_average_splits[i].real_time = LLONG_MAX;
+        game->sum_of_average_splits[i].game_time = LLONG_MAX;
+    }
     if(!ls_runs_history_folder(game, folder)) return;
     GDir* dir = g_dir_open(folder, 0, NULL);
     if(!dir) return;

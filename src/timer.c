@@ -1160,6 +1160,46 @@ void ls_game_set_comparison(ls_game* game_ptr, ls_comparisons comparisons)
 }
 
 /**
+ * Checks whether a comparison has any data to compare against. Personal Best
+ * always counts as having data. Best Segments and Average count if at least
+ * one split has a valid real or game time. Unknown comparisons have none.
+ *
+ * @param game The game that holds the comparison data.
+ * @param comparison The comparison to check.
+ * @return true if the comparison can be used, false if it is empty.
+ */
+static bool ls_game_comparison_has_data(const ls_game* game, ls_comparisons comparison)
+{
+    const ls_time* segments;
+
+    switch (comparison)
+    {
+        case LS_PERSONAL_BEST:
+            return true;
+        case LS_BEST_SEGMENTS:
+            segments = game->best_segments;
+            break;
+        case LS_AVERAGE:
+            segments = game->average_segments;
+            break;
+        default:
+            return false;
+    }
+
+    for (size_t i = 0; i < game->split_count; i++)
+    {
+        if (is_time_valid(segments[i].real_time) || is_time_valid(segments[i].game_time))
+        {
+            return true;
+        } else
+        {
+            continue;
+        }
+    }        
+    return false;
+}
+
+/**
  * Moves the active comparison forward or backward by one, wrapping around
  * at either end, and points the game's active comparison arrays at it.
  *
@@ -1169,8 +1209,21 @@ void ls_game_set_comparison(ls_game* game_ptr, ls_comparisons comparisons)
 void ls_game_cycle_comparison(ls_game* game, int direction)
 {
     if (game == NULL) return;
-    int next = (game->active_comparison+direction+LS_COMPARISON_COUNT)%LS_COMPARISON_COUNT;
-    ls_game_set_comparison(game, next);
+
+    // loop through all comparisons
+    int canidate = game->active_comparison;
+    for (int i = 0; i < LS_COMPARISON_COUNT; i++)
+    {
+        canidate = (canidate+direction+LS_COMPARISON_COUNT)%LS_COMPARISON_COUNT;
+        if(ls_game_comparison_has_data(game, canidate))
+        {
+            ls_game_set_comparison(game, canidate);
+            return;
+        }
+    }
+
+    // fall back
+    ls_game_set_comparison(game, LS_PERSONAL_BEST); 
 }
 
 /**
