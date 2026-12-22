@@ -7,6 +7,7 @@
 #include <limits.h>
 
 #define SCROLL_TOLERANCE 0.5
+#define SUBSPLIT_INDENT 20
 
 typedef enum LSSplitsColumnType {
     LS_SPLITS_COLUMN_DELTA,
@@ -19,6 +20,7 @@ typedef struct LSSplitsColumn {
     LSComponentComparisonMethod comparison_method;
     LSTimerDigitsFormat digits_format;
     GtkWidget** labels;
+    GtkWidget** section_labels;
 } LSSplitsColumn;
 
 /**
@@ -27,6 +29,8 @@ typedef struct LSSplitsColumn {
 typedef struct LSSplits {
     LSComponent base; /*!< The base struct that is extended */
     unsigned int split_count; /*!< The number of splits */
+    unsigned int view_split;
+    unsigned int scroll_from;
     GtkWidget* container; /*!< The container for the splits */
     /*! The GTKBox containing all the split rows (except the last one, most of the time.)
      * The last split is added to this container when the scrollbox is scrolled all the way down. */
@@ -38,6 +42,7 @@ typedef struct LSSplits {
     GtkWidget** split_rows;
     GtkWidget** split_titles;
     GtkWidget** split_icons;
+    GtkWidget** section_rows;
     ls_time* comparison_times; /*!< Comparison times retained until the attempt is reset */
     LSSplitsColumn* columns;
     size_t column_count;
@@ -107,6 +112,77 @@ static void splits_time_string(char* string, long long time, int accuracy, bool 
     if (!delta || (time > -60000000LL && time < 60000000LL)) {
         strcat(string, fraction);
     }
+}
+
+static int ls_splits_title_depth(const char* title)
+{
+    if (!title) return 0;
+    switch (title[0])
+    {
+        case '-':
+            return 1;
+        case '+':
+            return 2;
+        case '=':
+            return 3;
+        case '~':
+            return 4;
+        default:
+            return 0;
+    }
+}
+
+static const char*  ls_splits_skip_spaces(const char* title)
+{
+    if(!title) return NULL;
+    while (title[0] == ' ' && title[1] != '\0')
+    {
+        title = title+1;
+    }
+    return title;
+}
+
+static bool ls_splits_has_header(char** titles, unsigned int count, unsigned int index)
+{
+    int depth = ls_splits_title_depth(titles[index]);
+    for (size_t j = index+1; j < count; j++)
+    {
+        if (ls_splits_title_depth(titles[j]) < depth ) return true;
+    }
+    return false;
+}
+
+static unsigned int ls_splits_section_start(char** titles, unsigned int header)
+{
+    int depth = ls_splits_title_depth(titles[header]);
+    unsigned int start = header;
+    while (start > 0 && ls_splits_title_depth(titles[start-1]) > depth)
+    {
+        start--;
+    }
+    return start;
+}
+
+static char* ls_splits_section_name(const char* title)
+{
+    if (ls_splits_title_depth(title) > 0)
+    {
+        title = title+1;
+    }
+    title = ls_splits_skip_spaces(title);
+    if (title && title[0] == '{')
+    {
+        const char* brace = strchr(title, '}');
+        if(brace && brace[1] != '\0')
+        {
+            return g_strndup(title+1, brace-title-1);
+        }
+    }
+    if (title && strncmp(title, "[]", 2) == 0 && title[2] != '\0')
+    {
+        title = title+2;
+    }
+    return g_strdup(title);
 }
 
 static ls_time_method ls_splits_column_method(const LSSplitsColumn* column, ls_time_method default_method)
@@ -231,10 +307,12 @@ void free_all(LSSplits* self_)
     free(self->split_rows);
     free(self->split_titles);
     free(self->split_icons);
+    free(self->section_rows);
     free(self->comparison_times);
     if (self->columns) {
         for (size_t i = 0; i < self->column_count; ++i) {
             free(self->columns[i].labels);
+            free(self->columns[i].section_labels);
         }
 
         free(self->columns);
@@ -243,6 +321,7 @@ void free_all(LSSplits* self_)
     self->split_rows = NULL;
     self->split_titles = NULL;
     self->split_icons = NULL;
+    self->section_rows = NULL;
     self->comparison_times = NULL;
     self->columns = NULL;
     self->column_count = 0;
@@ -317,41 +396,18 @@ static void splits_unrealize(GtkWidget* viewport, gpointer data)
 /**
  * Scrolls by whole rows using GTK's discrete scroll deltas.
  */
-static gboolean splits_scroll_rows(GtkEventControllerScroll* controller, double dx, double dy, GtkWidget* viewport)
+static gboolean splits_scroll_rows(GtkEventControllerScroll* controller, double dx, double dy, LSSplits* self)
 {
-    if (dy == 0) {
-        return FALSE;
+    if (dy == 0) return FALSE;
+    unsigned int from = self->scroll_from;
+    if (dy > 0 && from+1 < self->split_count)
+    {
+        self->view_split = from+1;
     }
-
-    g_object_set_data(G_OBJECT(viewport), "splits-active-scroll", NULL);
-    GtkWidget* list = gtk_viewport_get_child(GTK_VIEWPORT(viewport));
-    GtkWidget* first = gtk_widget_get_first_child(list);
-    GtkAdjustment* adjustment = gtk_scrollable_get_vadjustment(GTK_SCROLLABLE(viewport));
-    double value = gtk_adjustment_get_value(adjustment);
-    double allocated_scroll = GPOINTER_TO_INT(g_object_get_data(G_OBJECT(viewport), "splits-allocated-scroll"));
-    double remaining = dy > 0 ? dy : -dy;
-    double target = dy > 0 ? gtk_adjustment_get_upper(adjustment) : 0;
-    for (GtkWidget* row = dy > 0 ? first : gtk_widget_get_last_child(list); row;
-        row = dy > 0 ? gtk_widget_get_next_sibling(row) : gtk_widget_get_prev_sibling(row)) {
-        if (row == first && dy > 0) {
-            continue;
-        }
-
-        graphene_rect_t bounds;
-        if (!gtk_widget_compute_bounds(row, viewport, &bounds)) {
-            continue;
-        }
-
-        double top = allocated_scroll + bounds.origin.y;
-        if (dy > 0 ? top > value + SCROLL_TOLERANCE : top < value - SCROLL_TOLERANCE) {
-            if (--remaining <= 0) {
-                target = top;
-                break;
-            }
-        }
+    if (dy < 0 && from > 0 )
+    {
+        self->view_split = from-1;
     }
-
-    gtk_adjustment_set_value(adjustment, target);
     return TRUE;
 }
 
@@ -412,7 +468,7 @@ LSComponent* ls_component_splits_new(json_t* settings)
     gtk_box_append(GTK_BOX(self->container), self->split_last);
     GtkEventController* scroll = gtk_event_controller_scroll_new(GTK_EVENT_CONTROLLER_SCROLL_VERTICAL | GTK_EVENT_CONTROLLER_SCROLL_DISCRETE);
     gtk_event_controller_set_propagation_phase(scroll, GTK_PHASE_CAPTURE);
-    g_signal_connect_object(scroll, "scroll", G_CALLBACK(splits_scroll_rows), self->split_viewport, 0);
+    g_signal_connect(scroll, "scroll", G_CALLBACK(splits_scroll_rows), self);
     gtk_widget_add_controller(self->container, scroll);
     return (LSComponent*)self;
 }
@@ -524,6 +580,7 @@ static void splits_show_game(LSComponent* self_, const ls_game* game, const ls_t
     int segment_time_accuracy = ls_component_settings_get(self_, "segment_time_accuracy")->int_val;
     bool show_simple_delta = ls_component_settings_get(self_, "show_simple_delta")->bool_val;
     self->split_count = game->split_count;
+    self->view_split = self->split_count;
 
     self->split_rows = calloc(self->split_count, sizeof(GtkWidget*));
     if (!self->split_rows) {
@@ -541,6 +598,12 @@ static void splits_show_game(LSComponent* self_, const ls_game* game, const ls_t
 
     self->split_icons = calloc(self->split_count, sizeof(GtkWidget*));
     if (!self->split_icons) {
+        free_all(self);
+        return;
+    }
+
+    self->section_rows = calloc(self->split_count, sizeof(GtkWidget*));
+    if (!self->section_rows) {
         free_all(self);
         return;
     }
@@ -571,27 +634,97 @@ static void splits_show_game(LSComponent* self_, const ls_game* game, const ls_t
             free_all(self);
             return;
         }
+        self->columns[i].section_labels = calloc(self->split_count, sizeof(GtkWidget*));
+        if (self->split_count > 0 && !self->columns[i].section_labels)
+        {
+            free_all(self);
+            return;
+        }
     }
 
     g_clear_pointer(&self->icons, ls_icon_free);
     self->icons = ls_icon_new(gtk_widget_get_display(self->container), ".split-icon { background-repeat: no-repeat; background-position: center; min-width: 20px; min-height: 20px; background-size: contain; margin-right: 4px; }");
 
     for (unsigned int i = 0; i < self->split_count; ++i) {
+        for (unsigned int h = self->split_count-1; h > i; h--)
+        {
+            if (ls_splits_section_start(game->split_titles, h) == i)
+            {
+                self->section_rows[h] = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+                add_class(self->section_rows[h], "split");
+                add_class(self->section_rows[h], "section-title");
+                gtk_widget_set_hexpand(self->section_rows[h], TRUE);
+                char* section_name = ls_splits_section_name(game->split_titles[h]);
+                GtkWidget* name = gtk_label_new(section_name);
+                g_free(section_name);
+                add_class(name, "split-title");
+                gtk_widget_set_halign(name, GTK_ALIGN_START);
+                gtk_widget_set_hexpand(name, TRUE);
+                gtk_box_append(GTK_BOX(self->section_rows[h]), name);
+                for (size_t column = 0; column < self->column_count; column++)
+                {
+                    GtkWidget* label = gtk_label_new(NULL);
+                    self->columns[column].section_labels[h] = label; 
+                    if (self->columns[column].type == LS_SPLITS_COLUMN_DELTA)
+                    {
+                        add_class(label, "split-delta");
+                    } else if (self->columns[column].type == LS_SPLITS_COLUMN_SPLIT_TIME)
+                    {
+                        add_class(label, "split-time");
+                        gtk_widget_set_halign(label, GTK_ALIGN_END);
+                        ls_time_method method = ls_splits_column_method(&self->columns[column], game->comparison_method);
+                        long long end = ls_time_get_by_method(game->active_comparison_times[h], method);
+                        long long start = 0;
+                        if (i > 0)
+                        {
+                            start = ls_time_get_by_method(game->active_comparison_times[i-1], method);
+                        }
+                        if(is_time_valid(end) && (i == 0 || is_time_valid(start)))
+                        {
+                            splits_time_string(str, end-start, split_time_accuracy, false, self->columns[column].digits_format);
+                            gtk_label_set_text(GTK_LABEL(label), str);
+                        } else
+                        {
+                            gtk_label_set_text(GTK_LABEL(label), "-");
+                        }
+                        
+                    }
+                    gtk_box_append(GTK_BOX(self->section_rows[h]), label);
+                }
+                gtk_box_append(GTK_BOX(self->splits), self->section_rows[h]);
+            }
+        }
         self->split_rows[i] = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
         add_class(self->split_rows[i], "split");
         gtk_widget_set_hexpand(self->split_rows[i], TRUE);
         gtk_box_append(GTK_BOX(self->splits),
             self->split_rows[i]);
 
-        self->split_titles[i] = gtk_label_new(game->split_titles[i]);
+        int depth = ls_splits_title_depth(game->split_titles[i]);
+        const char* title = depth > 0 ? game->split_titles[i]+1 : game->split_titles[i];
+        title = ls_splits_skip_spaces(title);
+        if(title && title[0] == '{')
+        {
+            const char* brace = strchr(title, '}');
+            if (brace && brace[1] != '\0')
+            {
+                title = brace + 1;
+                title = ls_splits_skip_spaces(title);
+            }
+        }
+        if (title && strncmp(title, "[]", 2) == 0 && title[2] != '\0')
+        {
+            title = title + 2;
+        }
+        self->split_titles[i] = gtk_label_new(title);
         add_class(self->split_titles[i], "split-title");
         gtk_label_set_ellipsize(GTK_LABEL(self->split_titles[i]), PANGO_ELLIPSIZE_END);
         gtk_widget_set_halign(self->split_titles[i], GTK_ALIGN_START);
         gtk_widget_set_hexpand(self->split_titles[i], TRUE);
 
-        gchar* split_title_class = NULL;
-        if (game->split_titles[i] && game->split_titles[i][0] != '\0') {
-            split_title_class = g_strdup_printf("split-title-%s", game->split_titles[i]);
+        gchar* split_title_class = NULL;    
+        if (title && title[0] != '\0') {
+            split_title_class = g_strdup_printf("split-title-%s", title);
             gchar* c = split_title_class + strlen("split-title-");
 
             do {
@@ -618,6 +751,13 @@ static void splits_show_game(LSComponent* self_, const ls_game* game, const ls_t
 
         g_free(split_title_class);
         gtk_box_append(GTK_BOX(self->split_rows[i]), self->split_titles[i]);
+
+        bool ends_section = i > 0 && ls_splits_title_depth(game->split_titles[i - 1]) > depth;
+        if (ls_splits_has_header(game->split_titles, self->split_count, i) || ends_section)
+        {
+            add_class(self->split_rows[i], "subsplit");
+            gtk_widget_set_margin_start(gtk_widget_get_first_child(self->split_rows[i]), SUBSPLIT_INDENT);
+        }
 
         for (size_t column = 0; column < self->column_count; ++column) {
             GtkWidget* label = gtk_label_new(NULL);
@@ -674,11 +814,37 @@ static void splits_clear_game(LSComponent* self_)
         } else if (parent == self->split_last) {
             gtk_box_remove(GTK_BOX(self->split_last), self->split_rows[i]);
         }
+        if (self->section_rows[i]){
+            gtk_box_remove(GTK_BOX(self->splits), self->section_rows[i]);
+        }
     }
 
     gtk_adjustment_set_value(self->split_adjust, 0);
     free_all(self);
     self->split_count = 0;
+}
+
+static void ls_splits_size_label(GtkWidget* label, LSSplitsColumnType type, int column_width)
+{
+    int margin = 0;
+    if (type == LS_SPLITS_COLUMN_DELTA)
+    {
+        gtk_widget_set_size_request(label, column_width, -1);
+    } else
+    {
+        margin = column_width-gtk_widget_get_width(label);
+    }
+    if (margin < 0) margin = 0;
+    gtk_widget_set_margin_start(label, margin);
+}
+
+static unsigned int ls_splits_find_section(const LSSplits* self, char** titles, unsigned int first, unsigned int index)
+{
+    for (unsigned int h = first; h < self->split_count; h++)
+    {
+        if (self->section_rows[h] && ls_splits_section_start(titles, h) <= index) return h;
+    }
+    return self->split_count;
 }
 
 #define SHOW_DELTA_THRESHOLD (-30 * 1000000LL)
@@ -699,12 +865,19 @@ static void splits_draw(LSComponent* self_, const ls_game* game, const ls_timer*
     char str[256];
 
     for (unsigned int i = 0; i < self->split_count; ++i) {
-        if (i == timer->curr_split
-            && timer->started) {
+        if (i == timer->curr_split) {
             add_class(self->split_rows[i], "current-split");
         } else {
             remove_class(self->split_rows[i], "current-split");
         }
+        if (i == self->view_split)
+        {
+            add_class(self->split_rows[i], "view-split");
+        } else
+        {
+            remove_class(self->split_rows[i], "view-split");
+        }
+        
 
         for (size_t column = 0; column < self->column_count; ++column) {
             GtkWidget* label = self->columns[column].labels[i];
@@ -803,6 +976,83 @@ static void splits_draw(LSComponent* self_, const ls_game* game, const ls_timer*
         }
     }
 
+    for (unsigned int h = 0; h < self->split_count; h++)
+    {
+        if (!self->section_rows[h]) continue;
+        unsigned int start = ls_splits_section_start(game->split_titles, h);
+        for (size_t column = 0; column < self->column_count; column++)
+        {
+            if (self->columns[column].type == LS_SPLITS_COLUMN_DELTA)
+            {
+                GtkWidget* source = self->columns[column].labels[h];
+                GtkWidget* target = self->columns[column].section_labels[h];
+                gtk_label_set_text(GTK_LABEL(target), gtk_label_get_text(GTK_LABEL(source)));
+                char** classes = gtk_widget_get_css_classes(source);
+                gtk_widget_set_css_classes(target, (const char**)classes);
+                g_strfreev(classes);
+                continue;
+            }
+            if (self->columns[column].type != LS_SPLITS_COLUMN_SPLIT_TIME) continue;
+            GtkWidget* label = self->columns[column].section_labels[h];
+            ls_time_method method = ls_splits_column_method(&self->columns[column], game->comparison_method);
+            const ls_time* times = game->active_comparison_times;
+            ls_time end_time = times[h];
+            if (h < timer->curr_split)
+            {
+                times = timer->split_times;
+                end_time = times[h];
+            } else if (timer->started && timer->curr_split >= start)
+            {
+                times = timer->split_times;
+                end_time = ls_timer_get_time(timer, false);
+            }
+            long long end = ls_time_get_by_method(end_time, method);
+            long long begin = 0;
+            if (start > 0)
+            {
+                begin = ls_time_get_by_method(times[start-1], method);
+            }
+            if (is_time_valid(end) && (start == 0 || is_time_valid(begin)))
+            {
+                splits_time_string(str, end-begin, split_time_accuracy, false, self->columns[column].digits_format);
+                gtk_label_set_text(GTK_LABEL(label), str);
+            } else
+            {
+                gtk_label_set_text(GTK_LABEL(label), "-");  
+            }
+            
+        }
+    }
+
+    unsigned int open = timer->started? timer->curr_split:self->split_count;
+    unsigned int home = timer->curr_split < self->split_count? timer->curr_split:0;
+    self->scroll_from = home;
+    if (self->view_split == home)
+    {
+        self->view_split = self->split_count;
+    }
+    if (self->view_split < self->split_count)
+    {
+        open = self->view_split;
+        self->scroll_from = self->view_split;
+    }
+    unsigned int current = ls_splits_find_section(self, game->split_titles, open, open);
+    for (unsigned int i = 0; i< self->split_count; i++)
+    {
+        unsigned int section = ls_splits_find_section(self, game->split_titles, i, i);
+        gtk_widget_set_visible(self->split_rows[i], section == self->split_count || section == current);
+        if (self->section_rows[i])
+        {
+            unsigned int start = ls_splits_section_start(game->split_titles, i);
+            unsigned int parent = ls_splits_find_section(self, game->split_titles, i+1, i);
+            gtk_widget_set_visible(self->section_rows[i], parent == self->split_count || parent == current || (open >= start && open <= i));
+            bool inside = open >= start && open <= i;
+            bool indent = ls_splits_has_header(game->split_titles, self->split_count, i) && !inside;
+            GtkWidget* name = gtk_widget_get_first_child(self->section_rows[i]);
+            gtk_widget_set_margin_start(name, indent?SUBSPLIT_INDENT:0);
+        }
+    }
+
     // keep each column's sizes in sync
     for (size_t column = 0; column < self->column_count; ++column) {
         int column_width = 0;
@@ -819,14 +1069,14 @@ static void splits_draw(LSComponent* self_, const ls_game* game, const ls_timer*
 
         for (unsigned int i = 0; i < self->split_count; ++i) {
             GtkWidget* label = self->columns[column].labels[i];
-            int margin = 0;
-            if (self->columns[column].type == LS_SPLITS_COLUMN_DELTA) {
-                gtk_widget_set_size_request(label, column_width, -1);
-            } else {
-                margin += column_width - gtk_widget_get_width(label);
-            }
+            ls_splits_size_label(label, self->columns[column].type, column_width);
+        }
 
-            gtk_widget_set_margin_start(label, margin);
+        for (unsigned int h = 0; h < self->split_count; h++)
+        {
+            if (!self->section_rows[h]) continue;
+            GtkWidget* label = self->columns[column].section_labels[h];
+            ls_splits_size_label(label, self->columns[column].type, column_width);
         }
     }
 
@@ -844,6 +1094,7 @@ static void splits_draw(LSComponent* self_, const ls_game* game, const ls_timer*
 static void splits_scroll_to_split(LSComponent* self_, const ls_timer* timer)
 {
     LSSplits* self = (LSSplits*)self_;
+    self->view_split = self->split_count;
     int split_h;
     int scroller_h;
     double curr_scroll;
