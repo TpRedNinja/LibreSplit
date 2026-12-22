@@ -594,6 +594,30 @@ void ls_game_release(ls_game* game)
         free(game->sum_of_average_splits);
         game->sum_of_average_splits = 0;
     }
+    for (size_t i = 0; i < LS_MAX_CUSTOM_COMPARISONS; i++)
+    {
+        if(game->custom_comparison_names[i]){
+            free(game->custom_comparison_names[i]);
+            game->custom_comparison_names[i] = 0;
+        }
+        if(game->custom_comparison_splits[i]){
+            free(game->custom_comparison_splits[i]);
+            game->custom_comparison_splits[i] = 0;
+        }
+        if(game->custom_comparison_segments[i]){
+            free(game->custom_comparison_segments[i]);
+            game->custom_comparison_segments[i] = 0;
+        }
+    }
+    json_decref(game->custom_comparisons_json);
+    if(game->split_comparisons_json){
+        for (size_t i = 0; i < game->split_count; i++)
+        {
+            json_decref(game->split_comparisons_json[i]);
+        }
+        free(game->split_comparisons_json);
+        game->split_comparisons_json = 0;
+    }
 
     free(game);
 }
@@ -935,6 +959,30 @@ int ls_game_create(ls_game** game_ptr, const char* path, char** error_msg)
     if (ref) {
         json_time_get(ref, &game->world_record);
     }
+    // get comparison names
+    ref = json_object_get(json, "custom_comparisons");
+    if (ref) {
+        if (!json_is_array(ref)) {
+            error = 1;
+            LOG_ERR("Invalid custom_comparisons path: must be an array");
+            goto game_create_error;
+        }
+
+        game->custom_comparisons_json = json_deep_copy(ref);
+
+        for (size_t i = 0; i < json_array_size(ref) && game->num_custom_comparisons < LS_MAX_CUSTOM_COMPARISONS; i++)
+        {
+            json_t* thing = json_array_get(ref,i);
+            if(!json_string_value(thing)) continue;
+
+            game->custom_comparison_names[game->num_custom_comparisons] = strdup(json_string_value(thing));
+            if (!game->custom_comparison_names[game->num_custom_comparisons]) {
+                error = 1;
+                goto game_create_error;
+            }
+            game->num_custom_comparisons++;
+        }
+    }
     // get splits
     ref = json_object_get(json, "splits");
     if (!json_is_array(ref) || json_array_size(ref) == 0) {
@@ -1008,6 +1056,25 @@ int ls_game_create(ls_game** game_ptr, const char* path, char** error_msg)
             error = 1;
             goto game_create_error;
         }
+        for (size_t c = 0; c < game->num_custom_comparisons; c++)
+        {
+            game->custom_comparison_splits[c] = calloc(split_count, sizeof(ls_time));
+            if (!game->custom_comparison_splits[c]){
+                error = 1;
+                goto game_create_error;
+            }
+            game->custom_comparison_segments[c] = calloc(split_count, sizeof(ls_time));
+            if (!game->custom_comparison_segments[c]){
+                error = 1;
+                goto game_create_error;
+            }
+        }
+        game->split_comparisons_json = calloc(split_count, sizeof(json_t*));
+        if(!game->split_comparisons_json){
+            error = 1;
+            goto game_create_error;
+        }
+
         game->contains_icons = false;
         // copy splits
         for (unsigned int i = 0; i < game->split_count; ++i) {
@@ -1085,12 +1152,46 @@ int ls_game_create(ls_game** game_ptr, const char* path, char** error_msg)
                 game->best_segments[i] = game->segment_times[i];
             }
 
+            // best segments
             if (game->best_segments[i].real_time == 0) {
                 game->best_segments[i].real_time = LLONG_MAX;
             }
             if (game->best_segments[i].game_time == 0) {
                 game->best_segments[i].game_time = LLONG_MAX;
             }
+
+            // custom comparisons
+            for (size_t c = 0; c < game->num_custom_comparisons; c++)
+            {
+                if(!game->custom_comparison_splits[c]) continue;
+                json_t* comparisons = json_object_get(split, "comparisons");
+                json_t* entry = json_object_get(comparisons, game->custom_comparison_names[c]);
+                if(!json_is_object(entry))
+                {
+                    LOG_WARNF("Custom comparison '%s' is missing from split %u, skipping it", game->custom_comparison_names[c], i + 1);
+                    free(game->custom_comparison_splits[c]);
+                    free(game->custom_comparison_segments[c]);
+                    game->custom_comparison_splits[c] = 0;
+                    game->custom_comparison_segments[c] = 0;
+                    continue;
+                }
+                json_time_get(entry, &game->custom_comparison_splits[c][i]);
+                // splits
+                if (game->custom_comparison_splits[c][i].real_time == 0)
+                {
+                    game->custom_comparison_splits[c][i].real_time = LLONG_MAX;
+                }
+                if (game->custom_comparison_splits[c][i].game_time == 0)
+                {
+                    game->custom_comparison_splits[c][i].game_time = LLONG_MAX;
+                }
+
+                // segments
+                game->custom_comparison_segments[c][i].real_time = ls_segment_value(game->custom_comparison_splits[c][i].real_time, i ? game->custom_comparison_splits[c][i - 1].real_time : 0, i == 0);
+                game->custom_comparison_segments[c][i].game_time = ls_segment_value(game->custom_comparison_splits[c][i].game_time, i ? game->custom_comparison_splits[c][i - 1].game_time : 0, i == 0);
+                
+            }
+            game->split_comparisons_json[i] = json_deep_copy(json_object_get(split, "comparisons"));
         }
 
         ls_game_update_sum_of_best_splits(game);
@@ -1152,6 +1253,11 @@ void ls_game_set_comparison(ls_game* game_ptr, ls_comparisons comparisons)
         game_ptr->active_comparison_times = game_ptr->sum_of_average_splits;
         game_ptr->active_comparison_segments = game_ptr->average_segments;
         break;
+    case LS_CUSTOM_1:
+    case LS_CUSTOM_2:
+        game_ptr->active_comparison_times = game_ptr->custom_comparison_splits[comparisons-LS_CUSTOM_1];
+        game_ptr->active_comparison_segments = game_ptr->custom_comparison_segments[comparisons-LS_CUSTOM_1];
+        break;
     default:
         game_ptr->active_comparison_times = game_ptr->split_times;
         game_ptr->active_comparison_segments = game_ptr->segment_times;
@@ -1181,6 +1287,11 @@ static bool ls_game_comparison_has_data(const ls_game* game, ls_comparisons comp
             break;
         case LS_AVERAGE:
             segments = game->average_segments;
+            break;
+        case LS_CUSTOM_1:
+        case LS_CUSTOM_2:
+            segments = game->custom_comparison_segments[comparison-LS_CUSTOM_1];
+            if (!segments) return false;
             break;
         default:
             return false;
@@ -1247,6 +1358,10 @@ const char* ls_comparison_name(const ls_game* game, ls_comparisons comparison)
             break;
         case LS_AVERAGE:
             name = "Average Segments";
+            break;
+        case LS_CUSTOM_1:
+        case LS_CUSTOM_2:
+            name = game->custom_comparison_names[comparison-LS_CUSTOM_1];
             break;
         default:
             name = "Unknown";
@@ -1532,6 +1647,9 @@ int ls_game_save(const ls_game* game)
     if (game->category) {
         json_object_set_new(json, "category", json_string(game->category));
     }
+    if (game->custom_comparisons_json){
+        json_object_set(json, "custom_comparisons", game->custom_comparisons_json);
+    }
     if (game->icon_path) {
         json_object_set_new(json, "icon", json_string(game->icon_path));
     }
@@ -1576,6 +1694,10 @@ int ls_game_save(const ls_game* game)
             json_t* time = json_object();
             json_time_set(time, &game->best_segments[i]);
             json_object_set_new(split, "best_segment", time);
+        }
+        if (game->split_comparisons_json)
+        {
+            json_object_set(split, "comparisons", game->split_comparisons_json[i]);
         }
         json_array_append_new(splits, split);
     }

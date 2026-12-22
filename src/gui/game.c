@@ -159,11 +159,13 @@ static ls_game* create_snapshot(const ls_game* game)
         unlock_user_settings();
     }
 
+    snapshot->custom_comparisons_json = json_deep_copy(game->custom_comparisons_json);
+
     if (!game->split_count) {
         return snapshot;
     }
 
-    if (!game->split_ids || !game->split_titles || !game->split_icon_paths || !game->split_times || !game->segment_times || !game->best_splits || !game->best_segments) {
+    if (!game->split_ids || !game->split_titles || !game->split_icon_paths || !game->split_times || !game->segment_times || !game->best_splits || !game->best_segments || !game->split_comparisons_json) {
         LOG_ERR("snapshot creation: positive split_count with empty split array(s)");
         goto create_snapshot_failed;
     }
@@ -210,6 +212,12 @@ static ls_game* create_snapshot(const ls_game* game)
         goto create_snapshot_failed;
     }
 
+    snapshot->split_comparisons_json = calloc(game->split_count,sizeof(json_t*));
+    if(!snapshot->split_comparisons_json){
+        LOG_ERR("snapshot creation: unable to allocate memory for `split_comparisons_json`");
+        goto create_snapshot_failed;
+    }
+
     memcpy(snapshot->split_ids, game->split_ids, game->split_count * sizeof(uint32_t));
     memcpy(snapshot->split_times, game->split_times, game->split_count * sizeof(ls_time));
     memcpy(snapshot->segment_times, game->segment_times, game->split_count * sizeof(ls_time));
@@ -232,6 +240,7 @@ static ls_game* create_snapshot(const ls_game* game)
                 goto create_snapshot_failed;
             }
         }
+        snapshot->split_comparisons_json[i] = json_deep_copy(game->split_comparisons_json[i]);
     }
 
     return snapshot;

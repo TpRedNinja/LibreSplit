@@ -15,6 +15,7 @@
 #define MAX_TIMESTAMP_LENGTH 256
 
 #define LS_PLAYER_NAME "me"
+#define LS_MAX_CUSTOM_COMPARISONS 2
 
 extern AppConfig cfg;
 
@@ -50,6 +51,8 @@ typedef enum ls_comparisons {
     LS_PERSONAL_BEST = 0, /*!< The user's personal best, the default comparison */
     LS_BEST_SEGMENTS = 1, /*!< The sum of the user's best segments (golds) */
     LS_AVERAGE = 2, /*!< The average of the users segments */
+    LS_CUSTOM_1 = 3, /*!< A user defined comparison */
+    LS_CUSTOM_2 = 4, /*!< A user defined comparison */
     LS_COMPARISON_COUNT
 } ls_comparisons;
 
@@ -90,6 +93,12 @@ typedef struct ls_game {
     ls_time* sum_of_best_splits;
     ls_time* average_segments;
     ls_time* sum_of_average_splits;
+    unsigned int num_custom_comparisons;
+    char* custom_comparison_names[LS_MAX_CUSTOM_COMPARISONS];
+    ls_time* custom_comparison_splits[LS_MAX_CUSTOM_COMPARISONS];
+    ls_time* custom_comparison_segments[LS_MAX_CUSTOM_COMPARISONS];
+    json_t* custom_comparisons_json;
+    json_t** split_comparisons_json;
     ls_time* active_comparison_times;
     ls_time* active_comparison_segments;
     ls_comparisons active_comparison;
