@@ -1802,7 +1802,7 @@ static void reset_timer(ls_timer* timer)
     atomic_store(&run_running, false);
     timer->curr_split = 0;
     timer->comparison_time = timer->game->split_count
-        ? timer->game->split_times[timer->game->split_count - 1]
+        ? timer->game->active_comparison_times[timer->game->split_count - 1]
         : (ls_time) { 0 };
     timer->realTime = -timer->game->start_delay; // Start delay only applies to real time only
     timer->gameTime = 0;
@@ -2165,7 +2165,7 @@ int ls_timer_unsplit(ls_timer* timer)
 
     LOG_DEBUG("Undoing a split...");
     if (timer->curr_split == timer->game->split_count) {
-        timer->comparison_time = timer->game->split_times[timer->curr_split - 1];
+        timer->comparison_time = timer->game->active_comparison_times[timer->curr_split - 1];
         if (*timer->finished_count > 0)
         {
             --*timer->finished_count; // decrease finished runs count
