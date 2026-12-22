@@ -744,6 +744,18 @@ static void splits_show_game(LSComponent* self_, const ls_game* game, const ls_t
             gtk_widget_set_size_request(self->split_icons[i], 20, 20);
             gtk_widget_set_valign(self->split_icons[i], GTK_ALIGN_CENTER);
             gtk_box_append(GTK_BOX(self->split_rows[i]), self->split_icons[i]);
+            if (self->section_rows[i])
+            {
+                GtkWidget* icon = gtk_box_new(GTK_ORIENTATION_HORIZONTAL, 0);
+                add_class(icon, "split-icon");
+                gtk_widget_set_size_request(icon, 20, 20);
+                gtk_widget_set_valign(icon, GTK_ALIGN_CENTER);
+                gtk_box_prepend(GTK_BOX(self->section_rows[i]), icon);
+                if (split_title_class)
+                {
+                    add_class(self->section_rows[i], split_title_class);
+                }
+            }
         }
 
         g_free(split_title_class);
