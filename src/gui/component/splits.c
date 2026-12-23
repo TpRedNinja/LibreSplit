@@ -345,6 +345,7 @@ static void splits_update_opacity(GdkFrameClock* clock, GtkWidget* viewport)
     GtkWidget* list = gtk_viewport_get_child(GTK_VIEWPORT(viewport));
     int height = gtk_widget_get_height(viewport);
     for (GtkWidget* row = gtk_widget_get_first_child(list); row; row = gtk_widget_get_next_sibling(row)) {
+        bool cut_top = false;
         if (!clipped) {
             graphene_rect_t bounds;
             if (!gtk_widget_compute_bounds(row, viewport, &bounds)) {
@@ -358,9 +359,10 @@ static void splits_update_opacity(GdkFrameClock* clock, GtkWidget* viewport)
             }
 
             clipped = bottom > height;
+            cut_top = bounds.origin.y < -SCROLL_TOLERANCE;
         }
 
-        gtk_widget_set_opacity(row, clipped ? 0.0 : 1.0);
+        gtk_widget_set_opacity(row, clipped || cut_top ? 0.0 : 1.0);
     }
 
     // Keep the active row visible through later layouts until the user scrolls.
@@ -370,7 +372,9 @@ static void splits_update_opacity(GdkFrameClock* clock, GtkWidget* viewport)
         if (gtk_widget_get_parent(active) == list && gtk_widget_compute_bounds(active, viewport, &bounds)) {
             double top = allocated_scroll + bounds.origin.y;
             int full = gtk_widget_get_height(gtk_widget_get_parent(gtk_widget_get_parent(viewport)));
-            target = CLAMP(top-MAX((full-2*bounds.size.height)/2, 0), 0, MAX(scroll_end, 0));
+            int h = bounds.size.height;
+            int above = h>0?(MAX(full-h,0)/2)/h:0;
+            target = CLAMP(top-(above*h), 0, MAX(scroll_end, 0));
         }
     }
 
